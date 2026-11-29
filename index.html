@@ -438,33 +438,37 @@
         </div>
       </div>
 
-      <!-- 2. Resting & Orientation -->
+      <!-- 2. Base Orientation -->
       <div class="sec-block">
-        <div class="sec-title">2. Resting &amp; Orientation</div>
-        <div class="grid-2">
-          <div>
+        <div class="sec-title">2. Base Orientation (plan view)</div>
+        <label for="phiMode">How is the base placed?</label>
+        <select id="phiMode" onchange="updateOrient(); autoCalc()">
+          <option value="edge_vp" selected>Base edge &parallel; VP &mdash; nearer the observer</option>
+          <option value="edge_vp_near">Base edge &parallel; VP &mdash; nearer the VP</option>
+          <option value="edge_perp">Base edge &perp; VP</option>
+          <option value="plan">Base edge / vertical face at angle &beta; to VP</option>
+          <option value="true">True axis inclination &phi; to VP (tilted solids)</option>
+        </select>
+        <div id="betaWrap" style="display:none">
+          <label for="beta" id="lblBeta">Angle &beta; &deg; to VP</label>
+          <input id="beta" type="text" value="0" oninput="autoCalc()" />
+        </div>
+
+        <label class="check-row" for="chkAdv">
+          <input type="checkbox" id="chkAdv" onchange="toggleAdv()" />
+          <span>Advanced: resting on edge / corner / slant face, VP, scale, shortest generator</span>
+        </label>
+        <div id="advRestWrap" class="grid-2" style="display:none">
+          <div class="span-2">
             <label for="ron">Resting On</label>
             <select id="ron" onchange="onSolidOrDimChange()">
-              <option value="base" selected>Base (Axis &perp;)</option>
+              <option value="base" selected>Base (axis vertical)</option>
               <option value="edge">Base Edge (Tilted)</option>
               <option value="corner">Base Corner (Tilted)</option>
               <option value="lat_edge">Slant / Lateral Edge</option>
               <option value="lat_face">Slant / Lateral Face</option>
             </select>
           </div>
-          <div>
-            <label for="phiMode">Edge / Face to VP</label>
-            <select id="phiMode" onchange="autoCalc()">
-              <option value="edge_vp" selected>Base edge &parallel; to VP (0&deg;)</option>
-              <option value="edge_perp">Base edge &perp; to VP (90&deg;)</option>
-              <option value="plan">Base edge at angle &beta;&deg; to VP</option>
-              <option value="face_vp">Vertical / slant face at &beta;&deg; to VP</option>
-              <option value="true">True axis inclination &phi;_true&deg; to VP</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="advRestWrap" class="grid-2" style="display:none">
           <div>
             <label for="rplane">Resting Plane</label>
             <select id="rplane" onchange="onSolidOrDimChange()">
@@ -490,19 +494,10 @@
             <input id="tiltAng" type="text" value="0" oninput="autoCalc()" />
           </div>
           <div>
-            <label for="beta">Angle &beta; / &phi;&deg;</label>
-            <input id="beta" type="text" value="0" oninput="autoCalc()" />
-          </div>
-          <div class="span-2">
             <label for="sg">Shortest Gen. (Opt)</label>
             <input id="sg" type="text" value="" placeholder="If height unknown" oninput="autoCalc()" />
           </div>
         </div>
-
-        <label class="check-row" for="chkAdv">
-          <input type="checkbox" id="chkAdv" onchange="toggleAdv()" />
-          <span>Show Tilted Axis, Scale &amp; VP Options</span>
-        </label>
         <p id="tiltHint" class="hint">Resting flat on its base on HP. Axis is vertical.</p>
       </div>
 
@@ -511,11 +506,11 @@
         <div class="sec-title">3. Section Plane</div>
         <label for="ptype">Section Plane Type</label>
         <select id="ptype" onchange="onPlaneTypeChange()">
-          <option value="aip" selected>Inclined to HP, &perp; VP (VT)</option>
-          <option value="avp">Inclined to VP, &perp; HP (HT)</option>
-          <option value="hp">Parallel to HP (Horizontal VT)</option>
-          <option value="vp">Parallel to VP (Frontal HT)</option>
-          <option value="pp">&perp; to both HP &amp; VP (Profile)</option>
+          <option value="aip" selected>Inclined to HP, &perp; VP (line in front view)</option>
+          <option value="avp">Inclined to VP, &perp; HP (line in top view)</option>
+          <option value="hp">Parallel to HP (horizontal cut)</option>
+          <option value="vp">Parallel to VP (frontal cut)</option>
+          <option value="pp">Side plane (&perp; to both HP &amp; VP)</option>
         </select>
 
         <div class="grid-2">
@@ -554,6 +549,8 @@
             <label for="cutDist" id="lblCutDist">Distance (mm / input units)</label>
             <input id="cutDist" type="text" value="15" oninput="autoCalc()" />
           </div>
+
+          <p id="cutHint" class="hint span-2" style="grid-column:1/-1"></p>
 
           <div id="customPtsWrap" class="span-2" style="display:none">
             <div class="grid-2">
@@ -723,7 +720,41 @@
       $('advRestWrap').style.display = show ? 'grid' : 'none';
     }
 
+    function updateOrient() {
+      const m = val('phiMode');
+      $('betaWrap').style.display = (m === 'plan' || m === 'true') ? 'block' : 'none';
+      $('lblBeta').textContent = m === 'true' ? 'True inclination \u03c6\u00b0 of axis to VP' : 'Angle \u03b2\u00b0 of base edge to VP';
+    }
+
+    // Show only the plane-position phrases that make sense for the chosen plane type
+    function filterCutModes() {
+      const sel = $('cutLocMode'), pt = val('ptype'), isCone = val('sol').indexOf('cone') === 0;
+      let ok;
+      if (pt === 'avp' || pt === 'vp') ok = ['in_front', 'behind', 'custom'];
+      else if (pt === 'pp') ok = ['mid', 'custom'];
+      else ok = ['mid', 'mid_left_base', 'mid_right_base', 'top_center', 'below_top', 'above_base', 'left_base', 'right_base', 'right_top', 'custom'].concat(isCone ? ['insect_path'] : []);
+      Array.from(sel.options || []).forEach(o => { const a = ok.includes(o.value); o.hidden = !a; o.disabled = !a; });
+      if (!ok.includes(sel.value)) sel.value = ok[0];
+    }
+
+    const CUT_HINTS = {
+      mid: 'The plane passes through the point half-way up the axis.',
+      mid_left_base: 'The plane passes through the axis midpoint and the extreme left corner of the base. The angle is worked out for you.',
+      mid_right_base: 'The plane passes through the axis midpoint and the extreme right corner of the base. The angle is worked out for you.',
+      top_center: 'The plane passes through the top end of the axis.',
+      below_top: 'The plane meets the axis this far below the top surface (below the apex for pyramids and cones).',
+      above_base: 'The plane meets the axis this far above the base.',
+      left_base: 'The plane passes through the extreme left base edge / corner.',
+      right_base: 'The plane passes through the extreme right base edge / corner.',
+      right_top: 'The plane passes through the extreme right edge / corner of the top face.',
+      in_front: 'The plane stands this far in front of the axis (towards you in the top view). Give its inclination to VP above.',
+      behind: 'The plane stands this far behind the axis (towards the VP in the top view). Give its inclination to VP above.',
+      insect_path: 'No section plane: draws the shortest closed path round the cone surface (development, front and top views).',
+      custom: 'Type exact points: X from the axis (L, R, M, T allowed) and Z height (B, M, T allowed). A second point gives the angle.'
+    };
+
     function onPlaneTypeChange() {
+      filterCutModes();
       const pt = val('ptype');
       const mode = val('cutLocMode');
       if ((pt === 'avp' || pt === 'vp') && !['in_front', 'behind', 'custom'].includes(mode)) {
@@ -736,7 +767,11 @@
     }
 
     function onCutLocChange() {
+      filterCutModes();
       const mode = val('cutLocMode');
+      $('cutHint').textContent = CUT_HINTS[mode] || '';
+      const angLbl = document.querySelector('label[for="ang"]');
+      if (angLbl) angLbl.textContent = val('ptype') === 'avp' ? 'Plane Angle \u00b0 to VP' : 'Plane Angle \u00b0 to HP';
       const distWrap = $('cutDistWrap');
       const customWrap = $('customPtsWrap');
       const lbl = $('lblCutDist');
@@ -770,6 +805,8 @@
 
     // Dynamic Auto-Tilt & Hint Updater
     function onSolidOrDimChange() {
+      filterCutModes();
+      updateOrient();
       const rplane = val('rplane');
       const ron = val('ron');
       $('lblNear').textContent = rplane === 'HP' ? 'Nearest Dist. to VP' : 'Nearest Dist. to HP';
@@ -832,12 +869,9 @@
       const { n, kind, ron, tiltAng, beta, phiMode } = P;
       if (ron === 'base') {
         if (phiMode === 'edge_vp') return 0;
+        if (phiMode === 'edge_vp_near') return Math.PI;
         if (phiMode === 'edge_perp') return Math.PI / 2;
-        if (phiMode === 'face_vp') {
-          if (kind === 'prism') return beta * DEG;
-          return (beta - 90 * (n % 2 === 0 ? 1 : 0.5)) * DEG;
-        }
-        return beta * DEG;
+        return beta * DEG; // 'plan' (and old 'face_vp'): base edge / vertical face at beta to VP
       }
       if (phiMode === 'true') {
         const cosTheta = Math.cos(tiltAng * DEG);
@@ -1349,6 +1383,17 @@
       `;
     }
 
+    function drawDimAlong(a, b, off, label, cx, cy) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ex = dx / L, ey = dy / L, arr = 1.4;
+      let nx = -ey, ny = ex;
+      if (((a[0] + b[0]) / 2 - cx) * nx + ((a[1] + b[1]) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      const p = [a[0] + nx * off, a[1] + ny * off], q = [b[0] + nx * off, b[1] + ny * off];
+      const ext = (pt, o) => `<line x1="${f1(o[0])}" y1="${f1(o[1])}" x2="${f1(pt[0] + nx * 1.8)}" y2="${f1(pt[1] + ny * 1.8)}" class="dim"/>`;
+      const head = (pt, sg) => { const bx = pt[0] + sg * ex * arr, by = pt[1] + sg * ey * arr; return `<polygon points="${f1(pt[0])},${f1(pt[1])} ${f1(bx + nx * 0.6)},${f1(by + ny * 0.6)} ${f1(bx - nx * 0.6)},${f1(by - ny * 0.6)}" fill="#1e293b"/>`; };
+      return ext(p, a) + ext(q, b) + `<line x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(q[0])}" y2="${f1(q[1])}" class="dim"/>` + head(p, 1) + head(q, -1) +
+        `<text x="${f1((p[0] + q[0]) / 2 + nx * 3.6)}" y="${f1((p[1] + q[1]) / 2 + ny * 3.6 + 1)}" text-anchor="middle">${label}</text>`;
+    }
+
     // Fit SVG into Standardized Exam Drawing Border Frame with Unique Pattern IDs
     function fitSVG(svg, inner, sc, patId) {
       svg.setAttribute('viewBox', '0 0 10 10');
@@ -1471,7 +1516,10 @@
         if (Math.abs(b0TV[1] - b1TV[1]) < 0.5 && maxEX - minEX > 1) {
           out += drawDimH(minEX, maxEX, Math.max(b0TV[1], b1TV[1]) + 8.5, f1(edgeLen), 1);
         } else {
-          out += drawDimH(xL, xL + edgeLen, yMax + 11, `SIDE ${f1(edgeLen)}`, 1);
+          if (sol.ron === 'base') {
+            const cenX = sol.B.reduce((t, q) => t + TV(q)[0], 0) / sol.B.length, cenY = sol.B.reduce((t, q) => t + TV(q)[1], 0) / sol.B.length;
+            out += drawDimAlong(b0TV, b1TV, 8, f1(edgeLen), cenX, cenY);
+          }
         }
       }
 
@@ -2047,7 +2095,7 @@
       },
       3: {
         sol: 'prism-4', unit: '1', scl: 'auto', sd: '40', ht: '60', sg: '', nearDist: '15',
-        rplane: 'HP', ron: 'base', tiltAng: '0', beta: '30', phiMode: 'face_vp',
+        rplane: 'HP', ron: 'base', tiltAng: '0', beta: '30', phiMode: 'plan',
         ptype: 'aip', cutLocMode: 'below_top', cutDist: '20', ang: '45', dir: '1', tab: 1
       },
       4: {
@@ -2072,7 +2120,7 @@
       },
       8: {
         sol: 'pyr-5', unit: '1', scl: 'auto', sd: '30', ht: '70', sg: '', nearDist: '15',
-        rplane: 'HP', ron: 'base', tiltAng: '0', beta: '0', phiMode: 'edge_vp',
+        rplane: 'HP', ron: 'base', tiltAng: '0', beta: '0', phiMode: 'edge_vp_near',
         ptype: 'avp', cutLocMode: 'in_front', cutDist: '8', ang: '45', dir: '1', tab: 1
       },
       9: {
@@ -2105,8 +2153,10 @@
       });
       const needsAdv = p.rplane !== 'HP' || (p.scl && p.scl !== 'auto') ||
         parseFloat(p.tiltAng || 0) !== 0 || (p.sg && p.sg !== '') ||
-        ['plan', 'face_vp', 'true'].includes(p.phiMode);
+        p.ron !== 'base' || p.phiMode === 'true';
       toggleAdv(needsAdv);
+      updateOrient();
+      filterCutModes();
       currentStep = 5;
       $('stepLabel').textContent = STAGE_LABELS[5];
       onSolidOrDimChange();
