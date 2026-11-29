@@ -637,7 +637,7 @@
         </div>
         <div class="legend-3d">
           <span><b>Controls:</b> Left-drag to orbit &bull; Right-drag (or Shift+drag) to pan &bull; Scroll to zoom</span>
-          <span><b>Colors:</b> Amber = Solid &bull; Cyan = Section Plane &bull; Forest Green (#2d6a4f) = Cut Surface</span>
+          <span><b>Colors:</b> Amber = Solid &bull; Cyan = Section Plane &bull; Forest Green (#2d6a4f) = Cut Surface &bull; Violet = HP &bull; Rose = VP</span>
         </div>
       </div>
 
@@ -1596,8 +1596,10 @@
             p1 = [ex, (pl.d - pl.n[0] * ex) / pl.n[1]];
             traceDir = unit([p1[0] - p0[0], p1[1] - p0[1]]);
             outNorm = [traceDir[1], -traceDir[0]];
-            if (outNorm[0] < 0) outNorm = [-outNorm[0], -outNorm[1]];
-            getDistFromRef = q => -q[2];
+            const solid2D = F2.flatMap(f => f.p).map(TV);
+            const meanOut = solid2D.reduce((t, q) => t + (q[0] - p0[0]) * outNorm[0] + (q[1] - p0[1]) * outNorm[1], 0) / solid2D.length;
+            if (meanOut > 0) outNorm = [-outNorm[0], -outNorm[1]]; // project away from the remaining solid
+            getDistFromRef = q => q[2];
           }
 
           const srcPts2D = cap.p.map(q => isVT ? FV(q) : TV(q));
@@ -1605,7 +1607,21 @@
             const rel = [pt2[0] - p0[0], pt2[1] - p0[1]];
             return Math.abs(rel[0] * outNorm[0] + rel[1] * outNorm[1]);
           }));
-          const x1y1Offset = maxProjLen + 14;
+          let x1y1Offset = maxProjLen + 14;
+          if (isHT) {
+            // keep a clear gap: push X1Y1 outwards until the true shape is clear of the front and top views
+            const box = { x0: xL - 12, x1: Math.max(ex, xR) + 12, y0: -zT - 14, y1: yMax + 14 };
+            const tsAt = off => cap.p.map((q, idx) => {
+              const sPt = srcPts2D[idx];
+              const along = (sPt[0] - p0[0]) * traceDir[0] + (sPt[1] - p0[1]) * traceDir[1];
+              return [p0[0] + traceDir[0] * along + outNorm[0] * (off + getDistFromRef(q)), p0[1] + traceDir[1] * along + outNorm[1] * (off + getDistFromRef(q))];
+            });
+            const clear = pts => {
+              const xs = pts.map(a => a[0]), ys = pts.map(a => a[1]);
+              return Math.max(...xs) < box.x0 || Math.min(...xs) > box.x1 || Math.max(...ys) < box.y0 || Math.min(...ys) > box.y1;
+            };
+            for (let k = 0; k < 400 && !clear(tsAt(x1y1Offset)); k++) x1y1Offset += 2;
+          }
 
           const x1y1A = [p0[0] + outNorm[0] * x1y1Offset, p0[1] + outNorm[1] * x1y1Offset];
           const x1y1B = [p1[0] + outNorm[0] * x1y1Offset, p1[1] + outNorm[1] * x1y1Offset];
@@ -1952,6 +1968,35 @@
       );
     }
 
+    // Transparent reference planes (HP violet, VP rose) so the orientation of the solid can be read
+    function buildRefPlane3D(corners, col, op) {
+      const c = corners.map(toV3), pos = [];
+      [c[0], c[1], c[2], c[0], c[2], c[3]].forEach(q => pos.push(...q));
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const sheet = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }));
+      const lp = [];
+      for (let i = 0; i < 4; i++) lp.push(...c[i], ...c[(i + 1) % 4]);
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+      const edge = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.9 }));
+      return [sheet, edge];
+    }
+
+    function buildLabel3D(text, cssCol, p, width) {
+      const cv = document.createElement('canvas');
+      cv.width = 256; cv.height = 128;
+      const cx2 = cv.getContext('2d');
+      cx2.font = 'bold 84px Arial, sans-serif';
+      cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
+      cx2.fillStyle = cssCol;
+      cx2.fillText(text, 128, 66);
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false }));
+      spr.position.set(...toV3(p));
+      spr.scale.set(width, width / 2, 1);
+      return spr;
+    }
+
     function render3D() {
       if (!T3) init3D();
       const { sol, pl, F2, cap, F3, bounds } = S;
@@ -1990,9 +2035,18 @@
       planeMesh.position.set(...toV3(planeCenter));
       grp.add(planeMesh);
 
-      const grid = new THREE.GridHelper(span * 1.1, 12, 0x64748b, 0x94a3b8);
-      grid.position.set(cx, 0, cy);
-      grp.add(grid);
+      // HP (z = 0) and VP (y = 0) reference planes, each in its own colour, meeting along the XY line
+      const m = 0.5 * Math.max(bounds.zT - bounds.zB, bounds.xR - bounds.xL, bounds.yMax - bounds.yMin, 40);
+      const X0 = bounds.xL - m, X1 = bounds.xR + m, Y1 = Math.max(bounds.yMax, 0) + m, Z1 = Math.max(bounds.zT, 0) + m;
+      grp.add(...buildRefPlane3D([[X0, 0, 0], [X1, 0, 0], [X1, Y1, 0], [X0, Y1, 0]], 0x8b5cf6, 0.16));
+      grp.add(...buildRefPlane3D([[X0, 0, 0], [X1, 0, 0], [X1, 0, Z1], [X0, 0, Z1]], 0xf43f5e, 0.16));
+      const xyGeo = new THREE.BufferGeometry();
+      xyGeo.setAttribute('position', new THREE.Float32BufferAttribute([...toV3([X0, 0, 0]), ...toV3([X1, 0, 0])], 3));
+      grp.add(new THREE.LineSegments(xyGeo, new THREE.LineBasicMaterial({ color: 0x1e293b })));
+      const lw = 0.2 * (X1 - X0);
+      grp.add(buildLabel3D('HP', '#6d28d9', [X1 - 0.14 * (X1 - X0), 0.82 * Y1, 0], lw));
+      grp.add(buildLabel3D('VP', '#be123c', [X0 + 0.14 * (X1 - X0), 0, 0.84 * Z1], lw));
+      grp.add(buildLabel3D('XY', '#1e293b', [X1 - 0.05 * (X1 - X0), 0, 0], lw * 0.45));
 
       grp.position.set(-cx, -cz, -cy);
       T3.dist = span * 1.35;
